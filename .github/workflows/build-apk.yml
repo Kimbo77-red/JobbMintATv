@@ -3,8 +3,7 @@ name: Build JobbMintATv APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,29 +12,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-
-      - name: Install SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Extract native Android project
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Extract and configure native app
         run: |
           unzip -q JobbMintATv-forras.zip
           cat > JobbMintATv/app/build.gradle.kts <<'EOF'
@@ -51,16 +40,14 @@ jobs:
                   applicationId = "hu.jobbmintatv.app"
                   minSdk = 23
                   targetSdk = 35
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+              kotlinOptions { jvmTarget = "17" }
               buildFeatures { compose = true }
           }
           dependencies {
@@ -70,15 +57,168 @@ jobs:
               implementation("androidx.compose.ui:ui-tooling-preview")
               implementation("androidx.compose.material3:material3")
               implementation("androidx.compose.material:material-icons-extended")
-              implementation("androidx.browser:browser:1.8.0")
+              implementation("org.jsoup:jsoup:1.18.3")
+              implementation("io.coil-kt:coil-compose:2.7.0")
               debugImplementation("androidx.compose.ui:ui-tooling")
+          }
+          EOF
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' JobbMintATv/app/src/main/AndroidManifest.xml
+          cat > JobbMintATv/app/src/main/java/hu/jobbmintatv/app/MainActivity.kt <<'EOF'
+          package hu.jobbmintatv.app
+
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.grid.GridCells
+          import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+          import androidx.compose.foundation.lazy.grid.items
+          import androidx.compose.foundation.lazy.LazyRow
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Search
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import coil.compose.AsyncImage
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import org.jsoup.Jsoup
+
+          private const val HOME = "https://jobbmintatv.pro/"
+          private val Ink = Color(0xFF090B16)
+          private val Panel = Color(0xFF171B2D)
+          private val Blue = Color(0xFF397BFF)
+          private val Purple = Color(0xFF9B5CFF)
+          private val White = Color(0xFFF4F5FA)
+
+          data class ShowItem(val title: String, val url: String, val image: String)
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContent { JobbApp() }
+              }
+          }
+
+          @Composable
+          fun JobbApp() {
+              var shows by remember { mutableStateOf<List<ShowItem>>(emptyList()) }
+              var categories by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
+              var page by remember { mutableStateOf(HOME) }
+              var query by remember { mutableStateOf("") }
+              var loading by remember { mutableStateOf(true) }
+              var failed by remember { mutableStateOf(false) }
+              var reload by remember { mutableIntStateOf(0) }
+              val context = LocalContext.current
+
+              LaunchedEffect(page, reload) {
+                  loading = true
+                  failed = false
+                  try {
+                      val data = withContext(Dispatchers.IO) {
+                          val doc = Jsoup.connect(page).userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36").timeout(25000).get()
+                          val cats = doc.select("a[href]").mapNotNull { a ->
+                              val t = a.text().trim()
+                              val u = a.absUrl("href")
+                              if (t.isNotBlank() && u.startsWith("https://jobbmintatv.pro/") &&
+                                  listOf("vígjáték","anime","akció","romantikus","kaland","thriller","családi","bűnügyi","sci-fi","fantasy","horror","dráma").any { t.equals(it, true) }) t to u else null
+                          }.distinctBy { it.second }.take(20)
+                          val list = doc.select("a[href]").mapNotNull { a ->
+                              val u = a.absUrl("href")
+                              val t = a.text().trim().replace(Regex("\\s+"), " ")
+                              val img = a.selectFirst("img")
+                              val src = img?.absUrl("src")?.ifBlank { img.absUrl("data-src") } ?: ""
+                              if (t.length > 1 && u.startsWith("https://jobbmintatv.pro/") && u != HOME &&
+                                  !listOf("/sorozatok","/filmek","/mind/","/ujoldal","/tag/","/page/","/kategoria").any { u.contains(it) })
+                                  ShowItem(t, u, src) else null
+                          }.distinctBy { it.url }.take(120)
+                          cats to list
+                      }
+                      categories = data.first
+                      shows = data.second
+                  } catch (_: Exception) { failed = true }
+                  loading = false
+              }
+
+              MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Blue, secondary = Purple)) {
+                  Column(Modifier.fillMaxSize().background(Ink)) {
+                      Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                              Text("JOBBMINTATV", color = White, fontSize = 23.sp, fontWeight = FontWeight.Black)
+                              Text("Filmek és sorozatok", color = Purple, fontSize = 12.sp)
+                          }
+                          TextButton(onClick = { reload++ }) { Text("FRISSÍTÉS", color = White) }
+                      }
+                      OutlinedTextField(
+                          value = query, onValueChange = { query = it },
+                          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                          placeholder = { Text("Keresés…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                          singleLine = true,
+                          colors = OutlinedTextFieldDefaults.colors(
+                              focusedBorderColor = Blue, unfocusedBorderColor = Panel,
+                              focusedTextColor = White, unfocusedTextColor = White,
+                              focusedContainerColor = Panel, unfocusedContainerColor = Panel
+                          )
+                      )
+                      Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                          listOf("Mind" to HOME, "Sorozatok" to "https://jobbmintatv.pro/sorozatok", "Filmek" to "https://jobbmintatv.pro/filmek").forEach { (label, url) ->
+                              FilterChip(selected = page == url, onClick = { page = url }, label = { Text(label) })
+                          }
+                      }
+                      if (categories.isNotEmpty()) {
+                          LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                              items(categories) { (label, url) -> AssistChip(onClick = { page = url }, label = { Text(label) }) }
+                          }
+                      }
+                      Text(if (query.isBlank()) "Friss műsorok" else "Keresési találatok", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+                      when {
+                          loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) }
+                          failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                  Text("A műsorlista nem tölthető be.", color = White)
+                                  TextButton(onClick = { reload++ }) { Text("Újrapróbálás", color = Purple) }
+                              }
+                          }
+                          else -> {
+                              val visible = shows.filter { it.title.contains(query, true) }
+                              LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                  items(visible) { show ->
+                                      Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Panel).clickable {
+                                          context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(show.url)))
+                                      }) {
+                                          if (show.image.isNotBlank()) {
+                                              AsyncImage(model = show.image, contentDescription = show.title, modifier = Modifier.fillMaxWidth().height(180.dp))
+                                          } else {
+                                              Box(Modifier.fillMaxWidth().height(180.dp).background(Color(0xFF252B45)), contentAlignment = Alignment.Center) {
+                                                  Text("JOBBMINTATV", color = Purple, fontWeight = FontWeight.Bold)
+                                              }
+                                          }
+                                          Text(show.title, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(10.dp))
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
           }
           EOF
           cd JobbMintATv
           gradle assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: JobbMintATv-APK
           path: JobbMintATv/app/build/outputs/apk/debug/app-debug.apk
