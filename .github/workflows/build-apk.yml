@@ -376,6 +376,8 @@ jobs:
           fun JobbApp() {
               val context = LocalContext.current
               var shows by remember { mutableStateOf<List<ShowItem>>(emptyList()) }
+              var searchResults by remember { mutableStateOf<List<ShowItem>?>(null) }
+              var searchLoading by remember { mutableStateOf(false) }
               var categories by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
               var page by remember { mutableStateOf(HOME) }
               var nextPage by remember { mutableStateOf<String?>(null) }
