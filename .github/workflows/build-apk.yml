@@ -87,7 +87,7 @@ jobs:
               <foreground android:drawable="@drawable/ic_launcher_foreground"/>
           </adaptive-icon>
           EOF
-          sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher" android:label="JobbMintATv"/' JobbMintATv/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher"/' JobbMintATv/app/src/main/AndroidManifest.xml
           cat > JobbMintATv/app/src/main/java/hu/jobbmintatv/app/MainActivity.kt <<'EOF'
           package hu.jobbmintatv.app
 
