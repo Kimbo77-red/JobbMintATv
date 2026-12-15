@@ -40,8 +40,8 @@ jobs:
                   applicationId = "hu.jobbmintatv.app"
                   minSdk = 23
                   targetSdk = 35
-                  versionCode = 3
-                  versionName = "3.0"
+                  versionCode = 4
+                  versionName = "4.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -63,6 +63,7 @@ jobs:
           }
           EOF
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' JobbMintATv/app/src/main/AndroidManifest.xml
+          sed -i 's#</application>#<activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />\\n</application>#' JobbMintATv/app/src/main/AndroidManifest.xml
           mkdir -p JobbMintATv/app/src/main/res/drawable JobbMintATv/app/src/main/res/mipmap-anydpi-v26
           cat > JobbMintATv/app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
