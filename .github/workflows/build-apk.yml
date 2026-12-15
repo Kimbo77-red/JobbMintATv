@@ -165,7 +165,7 @@ jobs:
                           }.distinctBy { it.second }.take(20)
                           val list = doc.select("a[href]").mapNotNull { a ->
                               val u = a.absUrl("href")
-                              val t = a.text().trim().replace(Regex("\\s+"), " ")
+                              val t = (a.text().ifBlank { a.attr("title").ifBlank { a.selectFirst("img")?.attr("alt").orEmpty().ifBlank { a.parent()?.text().orEmpty() } } }).trim().replace(Regex("\\s+"), " ")
                               val img = a.selectFirst("img")
                               val src = img?.absUrl("src")?.ifBlank { img.absUrl("data-src") } ?: ""
                               if (t.length > 1 && u.startsWith("https://jobbmintatv.pro/") && u != HOME &&
@@ -348,17 +348,22 @@ jobs:
           private fun searchSite(term: String): PageData {
               val agent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
               val home = Jsoup.connect(HOME).userAgent(agent).timeout(25000).get()
-              val field = home.select("input").firstOrNull { input ->
-                  val hint = (input.attr("placeholder") + " " + input.attr("aria-label") + " " + input.attr("name") + " " + input.attr("value")).lowercase()
-                  hint.contains("keres") || input.attr("type").lowercase() == "search"
-              } ?: throw IllegalStateException("A weboldal keresőmezője nem található")
+              val candidates = home.select("input:not([type=hidden]):not([type=submit]):not([type=button])")
+              val field = candidates.firstOrNull { input ->
+                  val hint = (input.attr("placeholder") + " " + input.attr("aria-label") + " " + input.attr("name") + " " + input.attr("id")).lowercase()
+                  hint.contains("keres") || hint.contains("search")
+              } ?: candidates.firstOrNull { it.attr("type").equals("search", true) }
+                ?: throw IllegalStateException("A weboldal valódi keresőmezője nem található")
               val form = field.closest("form") ?: throw IllegalStateException("A kereső űrlapja nem található")
-              val fieldName = field.attr("name").ifBlank { throw IllegalStateException("A keresőmező neve hiányzik") }
+              val fieldName = field.attr("name").ifBlank { field.attr("id") }
+              if (fieldName.isBlank()) throw IllegalStateException("A keresőmező neve nem olvasható")
               val action = form.absUrl("action").ifBlank { HOME }
               val connection = Jsoup.connect(action).userAgent(agent).timeout(25000)
               form.select("input[name],select[name],textarea[name]").forEach { el ->
                   val name = el.attr("name")
-                  if (name.isNotBlank() && name != fieldName) connection.data(name, el.attr("value"))
+                  if (name.isNotBlank() && name != fieldName && !el.attr("type").equals("submit", true)) {
+                      connection.data(name, el.attr("value"))
+                  }
               }
               connection.data(fieldName, term)
               val result = if (form.attr("method").equals("post", true)) connection.post() else connection.get()
