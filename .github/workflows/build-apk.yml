@@ -241,6 +241,263 @@ jobs:
               }
           }
           EOF
+          cat > JobbMintATv/app/src/main/java/hu/jobbmintatv/app/MainActivity.kt <<'EOF'
+          package hu.jobbmintatv.app
+
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.grid.GridCells
+          import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+          import androidx.compose.foundation.lazy.grid.items
+          import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+          import androidx.compose.foundation.lazy.LazyRow
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Search
+          import androidx.compose.material.icons.filled.Bookmark
+          import androidx.compose.material.icons.filled.BookmarkBorder
+          import androidx.compose.material.icons.filled.Delete
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import coil.compose.AsyncImage
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import kotlinx.coroutines.flow.collectLatest
+          import kotlinx.coroutines.flow.distinctUntilChanged
+          import kotlinx.coroutines.flow.filter
+          import kotlinx.coroutines.flow.map
+          import org.jsoup.Jsoup
+          import org.json.JSONArray
+          import org.json.JSONObject
+
+          private const val HOME = "https://jobbmintatv.pro/"
+          private val Ink = Color(0xFF090B16)
+          private val Panel = Color(0xFF171B2D)
+          private val Blue = Color(0xFF397BFF)
+          private val Purple = Color(0xFF9B5CFF)
+          private val White = Color(0xFFF4F5FA)
+
+          data class ShowItem(val title: String, val url: String, val image: String)
+
+          private fun readPlaylist(context: android.content.Context): List<ShowItem> {
+              return try {
+                  val raw = context.getSharedPreferences("jobbmintatv", 0).getString("playlist", "[]") ?: "[]"
+                  val arr = JSONArray(raw)
+                  (0 until arr.length()).mapNotNull { i ->
+                      val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                      ShowItem(o.optString("title"), o.optString("url"), o.optString("image"))
+                  }
+              } catch (_: Exception) { emptyList() }
+          }
+
+          private fun savePlaylist(context: android.content.Context, items: List<ShowItem>) {
+              val arr = JSONArray()
+              items.forEach { s ->
+                  arr.put(JSONObject().put("title", s.title).put("url", s.url).put("image", s.image))
+              }
+              context.getSharedPreferences("jobbmintatv", 0).edit().putString("playlist", arr.toString()).apply()
+          }
+
+          private data class PageData(val items: List<ShowItem>, val categories: List<Pair<String,String>>, val next: String?)
+
+          private fun parsePage(url: String): PageData {
+              val doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36").timeout(25000).get()
+              val cats = doc.select("a[href]").mapNotNull { a ->
+                  val t = a.text().trim()
+                  val u = a.absUrl("href")
+                  if (t.isNotBlank() && u.startsWith("https://jobbmintatv.pro/") &&
+                      listOf("vígjáték","anime","akció","romantikus","kaland","thriller","családi","bűnügyi","sci-fi","fantasy","horror","dráma").any { t.equals(it, true) }) t to u else null
+              }.distinctBy { it.second }.take(24)
+              val list = doc.select("a[href]").mapNotNull { a ->
+                  val u = a.absUrl("href")
+                  val t = a.text().trim().replace(Regex("\\s+"), " ")
+                  val img = a.selectFirst("img")
+                  val src = img?.absUrl("src")?.ifBlank { img.absUrl("data-src") } ?: ""
+                  if (t.length > 1 && u.startsWith("https://jobbmintatv.pro/") && u != HOME &&
+                      !listOf("/sorozatok/1/1", "/filmek/filmek", "/mind/","/ujoldal","/tag/","/page/","/kategoria").any { u.contains(it) })
+                      ShowItem(t, u, src) else null
+              }.distinctBy { it.url }.take(100)
+              val next = doc.select("a[href]").firstOrNull { a ->
+                  val label = a.text().trim().lowercase()
+                  label.contains("további tartalom") || label.contains("következő") || label == "következő »" || label == "»"
+              }?.absUrl("href")?.takeIf { it.startsWith("https://jobbmintatv.pro/") && it != url }
+              return PageData(list, cats, next)
+          }
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContent { JobbApp() }
+              }
+          }
+
+          @Composable
+          fun JobbApp() {
+              val context = LocalContext.current
+              var shows by remember { mutableStateOf<List<ShowItem>>(emptyList()) }
+              var categories by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
+              var page by remember { mutableStateOf(HOME) }
+              var nextPage by remember { mutableStateOf<String?>(null) }
+              var query by remember { mutableStateOf("") }
+              var loading by remember { mutableStateOf(true) }
+              var loadingMore by remember { mutableStateOf(false) }
+              var failed by remember { mutableStateOf(false) }
+              var reload by remember { mutableIntStateOf(0) }
+              var playlistMode by remember { mutableStateOf(false) }
+              var playlist by remember { mutableStateOf(readPlaylist(context)) }
+              val gridState = rememberLazyGridState()
+
+              fun changePlaylist(item: ShowItem) {
+                  playlist = if (playlist.any { it.url == item.url }) playlist.filterNot { it.url == item.url } else playlist + item
+                  savePlaylist(context, playlist)
+              }
+
+              LaunchedEffect(page, reload) {
+                  loading = true
+                  failed = false
+                  shows = emptyList()
+                  nextPage = null
+                  try {
+                      val data = withContext(Dispatchers.IO) { parsePage(page) }
+                      categories = data.categories
+                      shows = data.items
+                      nextPage = data.next
+                  } catch (_: Exception) { failed = true }
+                  loading = false
+              }
+
+              LaunchedEffect(gridState, shows.size, nextPage, playlistMode, query) {
+                  snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+                      .distinctUntilChanged()
+                      .collectLatest { last ->
+                          val total = if (playlistMode) playlist.size else shows.size
+                          if (!playlistMode && query.isBlank() && !loading && !loadingMore && nextPage != null && total > 0 && last >= total - 4) {
+                              val url = nextPage ?: return@collectLatest
+                              loadingMore = true
+                              try {
+                                  val data = withContext(Dispatchers.IO) { parsePage(url) }
+                                  shows = (shows + data.items).distinctBy { it.url }
+                                  nextPage = data.next
+                              } catch (_: Exception) { nextPage = null }
+                              loadingMore = false
+                          }
+                      }
+              }
+
+              MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Blue, secondary = Purple)) {
+                  Column(Modifier.fillMaxSize().background(Ink)) {
+                      Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                              Text("JOBBMINTATV", color = White, fontSize = 23.sp, fontWeight = FontWeight.Black)
+                              Text(if (playlistMode) "Saját lejátszólista" else "Filmek és sorozatok", color = Purple, fontSize = 12.sp)
+                          }
+                          TextButton(onClick = { playlistMode = !playlistMode }) {
+                              Icon(Icons.Default.Bookmark, null, tint = Purple)
+                              Spacer(Modifier.width(4.dp))
+                              Text(if (playlistMode) "MŰSOROK" else "SAJÁT LISTA (" + playlist.size + ")", color = White)
+                          }
+                          if (!playlistMode) TextButton(onClick = { reload++ }) { Text("FRISSÍTÉS", color = White) }
+                      }
+                      OutlinedTextField(
+                          value = query, onValueChange = { query = it },
+                          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                          placeholder = { Text("Keresés…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                          singleLine = true,
+                          colors = OutlinedTextFieldDefaults.colors(
+                              focusedBorderColor = Blue, unfocusedBorderColor = Panel,
+                              focusedTextColor = White, unfocusedTextColor = White,
+                              focusedContainerColor = Panel, unfocusedContainerColor = Panel
+                          )
+                      )
+                      if (!playlistMode) {
+                          Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                              listOf("Mind" to HOME, "Sorozatok" to "https://jobbmintatv.pro/sorozatok/1/1", "Filmek" to "https://jobbmintatv.pro/filmek/filmek").forEach { (label, url) ->
+                                  FilterChip(selected = page == url, onClick = { page = url }, label = { Text(label) })
+                              }
+                          }
+                          if (categories.isNotEmpty()) {
+                              LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                  items(categories) { (label, url) -> AssistChip(onClick = { page = url }, label = { Text(label) }) }
+                              }
+                          }
+                      }
+                      Text(if (playlistMode) "Elmentett műsorok" else if (query.isBlank()) "Friss műsorok" else "Keresési találatok", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+                      when {
+                          loading && !playlistMode -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) }
+                          failed && !playlistMode -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                  Text("A műsorlista nem tölthető be.", color = White)
+                                  TextButton(onClick = { reload++ }) { Text("Újrapróbálás", color = Purple) }
+                              }
+                          }
+                          else -> {
+                              val source = if (playlistMode) playlist else shows
+                              val visible = source.filter { it.title.contains(query, true) }
+                              if (visible.isEmpty()) {
+                                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                      Text(if (playlistMode) "Még nincs elmentett műsorod.\nA könyvjelző ikonnal adhatsz hozzá." else "Nincs találat.", color = White)
+                                  }
+                              } else {
+                                  LazyVerticalGrid(
+                                      state = gridState,
+                                      columns = GridCells.Fixed(2),
+                                      modifier = Modifier.weight(1f),
+                                      contentPadding = PaddingValues(12.dp),
+                                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                      verticalArrangement = Arrangement.spacedBy(12.dp)
+                                  ) {
+                                      items(visible, key = { it.url }) { show ->
+                                          Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Panel)) {
+                                              Box {
+                                                  Column(Modifier.fillMaxWidth().clickable {
+                                                      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(show.url)))
+                                                  }) {
+                                                      if (show.image.isNotBlank()) {
+                                                          AsyncImage(model = show.image, contentDescription = show.title, modifier = Modifier.fillMaxWidth().height(180.dp))
+                                                      } else {
+                                                          Box(Modifier.fillMaxWidth().height(180.dp).background(Color(0xFF252B45)), contentAlignment = Alignment.Center) {
+                                                              Text("JOBBMINTATV", color = Purple, fontWeight = FontWeight.Bold)
+                                                          }
+                                                      }
+                                                      Text(show.title, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(10.dp))
+                                                  }
+                                                  IconButton(onClick = { changePlaylist(show) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Ink.copy(alpha = 0.8f), RoundedCornerShape(50))) {
+                                                      Icon(if (playlist.any { it.url == show.url }) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "Mentés a saját listába", tint = Purple)
+                                                  }
+                                                  if (playlistMode) {
+                                                      IconButton(onClick = { changePlaylist(show) }, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Ink.copy(alpha = 0.8f), RoundedCornerShape(50))) {
+                                                          Icon(Icons.Default.Delete, contentDescription = "Törlés a saját listából", tint = Color(0xFFFF6B7A))
+                                                      }
+                                                  }
+                                              }
+                                          }
+                                      }
+                                      if (!playlistMode && loadingMore) {
+                                          item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) } }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
           cd JobbMintATv
           gradle assembleDebug
       - uses: actions/upload-artifact@v4
