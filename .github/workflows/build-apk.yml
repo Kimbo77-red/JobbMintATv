@@ -40,8 +40,8 @@ jobs:
                   applicationId = "hu.jobbmintatv.app"
                   minSdk = 23
                   targetSdk = 35
-                  versionCode = 2
-                  versionName = "2.0"
+                  versionCode = 3
+                  versionName = "3.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -63,6 +63,31 @@ jobs:
           }
           EOF
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' JobbMintATv/app/src/main/AndroidManifest.xml
+          mkdir -p JobbMintATv/app/src/main/res/drawable JobbMintATv/app/src/main/res/mipmap-anydpi
+          cat > JobbMintATv/app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#397BFF" android:pathData="M18,27 Q18,20 26,20 L82,20 Q90,20 90,28 L90,76 Q90,84 82,84 L26,84 Q18,84 18,76 Z"/>
+              <path android:fillColor="#090B16" android:pathData="M25,28 L83,28 L83,76 L25,76 Z"/>
+              <path android:fillColor="#9B5CFF" android:pathData="M44,37 L44,67 L69,52 Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M34,13 L74,13 L74,18 L34,18 Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M51,84 L57,84 L57,92 L51,92 Z"/>
+              <path android:fillColor="#397BFF" android:pathData="M38,92 L70,92 L70,97 L38,97 Z"/>
+          </vector>
+          EOF
+          cat > JobbMintATv/app/src/main/res/drawable/ic_launcher_background.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#090B16" android:pathData="M0,0 L108,0 L108,108 L0,108 Z"/>
+          </vector>
+          EOF
+          cat > JobbMintATv/app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher" android:label="JobbMintATv"/' JobbMintATv/app/src/main/AndroidManifest.xml
           cat > JobbMintATv/app/src/main/java/hu/jobbmintatv/app/MainActivity.kt <<'EOF'
           package hu.jobbmintatv.app
 
