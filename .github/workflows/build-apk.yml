@@ -414,18 +414,21 @@ jobs:
                   loading = false
               }
 
-              LaunchedEffect(query, playlistMode) {
-                  if (playlistMode) { searchResults = null; return@LaunchedEffect }
-                  val term = query.trim()
-                  if (term.isBlank()) { searchResults = null; searchLoading = false; return@LaunchedEffect }
-                  kotlinx.coroutines.delay(500)
-                  searchLoading = true
-                  try {
-                      searchResults = withContext(Dispatchers.IO) { searchSite(term).items }
-                  } catch (_: Exception) {
-                      searchResults = emptyList()
+              LaunchedEffect(query, playlistMode, shows) {
+                  if (playlistMode) {
+                      searchResults = null
+                      searchLoading = false
+                  } else {
+                      val term = query.trim()
+                      if (term.isBlank()) {
+                          searchResults = null
+                          searchLoading = false
+                      } else {
+                          searchLoading = true
+                          searchResults = shows.filter { it.title.contains(term, ignoreCase = true) }
+                          searchLoading = false
+                      }
                   }
-                  searchLoading = false
               }
 
               LaunchedEffect(gridState, shows.size, nextPage, playlistMode, query) {
@@ -493,8 +496,8 @@ jobs:
                               }
                           }
                           else -> {
-                              val source = if (playlistMode) playlist else if (query.isNotBlank()) (searchResults ?: emptyList()) else shows
-                              val visible = source.filter { it.title.contains(query, true) || query.isNotBlank() && searchResults != null }
+                              val source = if (playlistMode) playlist else shows
+                              val visible = if (playlistMode) source else if (query.isBlank()) source else source.filter { it.title.contains(query.trim(), ignoreCase = true) }
                               if (searchLoading && !playlistMode) {
                                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) }
                               } else if (visible.isEmpty()) {
