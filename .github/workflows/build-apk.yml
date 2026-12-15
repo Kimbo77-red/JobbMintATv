@@ -63,7 +63,7 @@ jobs:
           }
           EOF
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' JobbMintATv/app/src/main/AndroidManifest.xml
-          mkdir -p JobbMintATv/app/src/main/res/drawable JobbMintATv/app/src/main/res/mipmap-anydpi
+          mkdir -p JobbMintATv/app/src/main/res/drawable JobbMintATv/app/src/main/res/mipmap-anydpi-v26
           cat > JobbMintATv/app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
@@ -81,7 +81,7 @@ jobs:
               <path android:fillColor="#090B16" android:pathData="M0,0 L108,0 L108,108 L0,108 Z"/>
           </vector>
           EOF
-          cat > JobbMintATv/app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF'
+          cat > JobbMintATv/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@drawable/ic_launcher_background"/>
               <foreground android:drawable="@drawable/ic_launcher_foreground"/>
