@@ -278,9 +278,6 @@ jobs:
           import android.content.Intent
           import android.net.Uri
           import android.os.Bundle
-          import android.view.WindowManager
-          import android.webkit.WebView
-          import android.webkit.WebViewClient
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
           import androidx.compose.foundation.background
@@ -305,9 +302,6 @@ jobs:
           import androidx.compose.ui.draw.clip
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.platform.LocalContext
-          import androidx.compose.ui.viewinterop.AndroidView
-          import androidx.compose.ui.window.Dialog
-          import androidx.compose.ui.window.DialogProperties
           import androidx.compose.ui.text.font.FontWeight
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
@@ -408,7 +402,6 @@ jobs:
           class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                   setContent { JobbApp() }
               }
           }
@@ -416,7 +409,6 @@ jobs:
           @Composable
           fun JobbApp() {
               val context = LocalContext.current
-              var showOriginalSearch by remember { mutableStateOf(false) }
               var shows by remember { mutableStateOf<List<ShowItem>>(emptyList()) }
               var searchResults by remember { mutableStateOf<List<ShowItem>?>(null) }
               var searchLoading by remember { mutableStateOf(false) }
@@ -501,58 +493,13 @@ jobs:
                           if (!playlistMode) TextButton(onClick = { reload++ }) { Text("FRISSÍTÉS", color = White) }
                       }
                       Button(
-                          onClick = { showOriginalSearch = true },
+                          onClick = { context.startActivity(Intent(context, SearchActivity::class.java)) },
                           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                           colors = ButtonDefaults.buttonColors(containerColor = Blue)
                       ) {
                           Icon(Icons.Default.Search, contentDescription = null)
                           Spacer(Modifier.width(8.dp))
                           Text("A WEBOLDAL EREDETI KERESŐJÉNEK MEGNYITÁSA")
-                      }
-                      if (showOriginalSearch) {
-                          Dialog(
-                              onDismissRequest = { showOriginalSearch = false },
-                              properties = DialogProperties(
-                                  usePlatformDefaultWidth = false,
-                                  decorFitsSystemWindows = true
-                              )
-                          ) {
-                              Column(
-                                  Modifier.fillMaxSize().background(Ink).padding(8.dp)
-                              ) {
-                                  Row(
-                                      Modifier.fillMaxWidth().padding(8.dp),
-                                      verticalAlignment = Alignment.CenterVertically
-                                  ) {
-                                      Text("JobbMintATv kereső", color = White, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                                      TextButton(onClick = { showOriginalSearch = false }) {
-                                          Text("BEZÁRÁS", color = Purple)
-                                      }
-                                  }
-                                  AndroidView(
-                                      modifier = Modifier.fillMaxSize(),
-                                      factory = { ctx ->
-                                          WebView(ctx).apply {
-                                              isFocusable = true
-                                              isFocusableInTouchMode = true
-                                              settings.javaScriptEnabled = true
-                                              settings.domStorageEnabled = true
-                                              settings.loadsImagesAutomatically = true
-                                              settings.javaScriptCanOpenWindowsAutomatically = true
-                                              settings.setSupportMultipleWindows(false)
-                                              settings.loadWithOverviewMode = true
-                                              settings.useWideViewPort = true
-                                              settings.builtInZoomControls = true
-                                              settings.displayZoomControls = false
-                                              webViewClient = WebViewClient()
-                                              requestFocus()
-                                              loadUrl(HOME)
-                                          }
-                                      },
-                                      update = { it.requestFocus() }
-                                  )
-                              }
-                          }
                       }
                       if (!playlistMode) {
                           Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
