@@ -577,6 +577,45 @@ jobs:
               }
           }
           EOF
+          cat > JobbMintATv/app/src/main/java/hu/jobbmintatv/app/SearchActivity.kt <<'EOF'
+          package hu.jobbmintatv.app
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.view.ViewGroup
+          import android.view.WindowManager
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+
+          class SearchActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                  val web = WebView(this)
+                  web.layoutParams = ViewGroup.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT
+                  )
+                  web.isFocusable = true
+                  web.isFocusableInTouchMode = true
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.loadsImagesAutomatically = true
+                  web.settings.javaScriptCanOpenWindowsAutomatically = true
+                  web.settings.setSupportMultipleWindows(false)
+                  web.settings.loadWithOverviewMode = true
+                  web.settings.useWideViewPort = true
+                  web.settings.builtInZoomControls = true
+                  web.settings.displayZoomControls = false
+                  web.webChromeClient = WebChromeClient()
+                  web.webViewClient = WebViewClient()
+                  setContentView(web)
+                  web.requestFocus()
+                  web.loadUrl("https://jobbmintatv.pro/")
+              }
+          }
+          EOF
           cd JobbMintATv
           gradle assembleDebug
       - uses: actions/upload-artifact@v4
