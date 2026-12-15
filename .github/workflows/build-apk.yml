@@ -144,6 +144,8 @@ jobs:
               var categories by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
               var page by remember { mutableStateOf(HOME) }
               var query by remember { mutableStateOf("") }
+              var searchResults by remember { mutableStateOf<List<ShowItem>?>(null) }
+              var searchLoading by remember { mutableStateOf(false) }
               var loading by remember { mutableStateOf(true) }
               var failed by remember { mutableStateOf(false) }
               var reload by remember { mutableIntStateOf(0) }
@@ -315,8 +317,7 @@ jobs:
 
           private data class PageData(val items: List<ShowItem>, val categories: List<Pair<String,String>>, val next: String?)
 
-          private fun parsePage(url: String): PageData {
-              val doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36").timeout(25000).get()
+          private fun parseDocument(doc: org.jsoup.nodes.Document, url: String): PageData {
               val cats = doc.select("a[href]").mapNotNull { a ->
                   val t = a.text().trim()
                   val u = a.absUrl("href")
@@ -337,6 +338,31 @@ jobs:
                   label.contains("további tartalom") || label.contains("következő") || label == "következő »" || label == "»"
               }?.absUrl("href")?.takeIf { it.startsWith("https://jobbmintatv.pro/") && it != url }
               return PageData(list, cats, next)
+          }
+
+          private fun parsePage(url: String): PageData {
+              val doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36").timeout(25000).get()
+              return parseDocument(doc, url)
+          }
+
+          private fun searchSite(term: String): PageData {
+              val agent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+              val home = Jsoup.connect(HOME).userAgent(agent).timeout(25000).get()
+              val field = home.select("input").firstOrNull { input ->
+                  val hint = (input.attr("placeholder") + " " + input.attr("aria-label") + " " + input.attr("name") + " " + input.attr("value")).lowercase()
+                  hint.contains("keres") || input.attr("type").lowercase() == "search"
+              } ?: throw IllegalStateException("A weboldal keresőmezője nem található")
+              val form = field.closest("form") ?: throw IllegalStateException("A kereső űrlapja nem található")
+              val fieldName = field.attr("name").ifBlank { throw IllegalStateException("A keresőmező neve hiányzik") }
+              val action = form.absUrl("action").ifBlank { HOME }
+              val connection = Jsoup.connect(action).userAgent(agent).timeout(25000)
+              form.select("input[name],select[name],textarea[name]").forEach { el ->
+                  val name = el.attr("name")
+                  if (name.isNotBlank() && name != fieldName) connection.data(name, el.attr("value"))
+              }
+              connection.data(fieldName, term)
+              val result = if (form.attr("method").equals("post", true)) connection.post() else connection.get()
+              return parseDocument(result, result.location())
           }
 
           class MainActivity : ComponentActivity() {
@@ -379,6 +405,20 @@ jobs:
                       nextPage = data.next
                   } catch (_: Exception) { failed = true }
                   loading = false
+              }
+
+              LaunchedEffect(query, playlistMode) {
+                  if (playlistMode) { searchResults = null; return@LaunchedEffect }
+                  val term = query.trim()
+                  if (term.isBlank()) { searchResults = null; searchLoading = false; return@LaunchedEffect }
+                  kotlinx.coroutines.delay(500)
+                  searchLoading = true
+                  try {
+                      searchResults = withContext(Dispatchers.IO) { searchSite(term).items }
+                  } catch (_: Exception) {
+                      searchResults = emptyList()
+                  }
+                  searchLoading = false
               }
 
               LaunchedEffect(gridState, shows.size, nextPage, playlistMode, query) {
@@ -446,9 +486,11 @@ jobs:
                               }
                           }
                           else -> {
-                              val source = if (playlistMode) playlist else shows
-                              val visible = source.filter { it.title.contains(query, true) }
-                              if (visible.isEmpty()) {
+                              val source = if (playlistMode) playlist else if (query.isNotBlank()) (searchResults ?: emptyList()) else shows
+                              val visible = source.filter { it.title.contains(query, true) || query.isNotBlank() && searchResults != null }
+                              if (searchLoading && !playlistMode) {
+                                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) }
+                              } else if (visible.isEmpty()) {
                                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                       Text(if (playlistMode) "Még nincs elmentett műsorod.\nA könyvjelző ikonnal adhatsz hozzá." else "Nincs találat.", color = White)
                                   }
